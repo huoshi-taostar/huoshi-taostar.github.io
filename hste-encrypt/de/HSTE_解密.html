@@ -1,0 +1,546 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>H.S.T.E. - Decryption Archive</title>
+
+<style>
+*{box-sizing:border-box}
+
+body{
+  margin:0;
+  padding:25px 14px;
+  background:#d8d0b9;
+  color:#302b20;
+  font-family:Georgia,"Times New Roman",serif;
+}
+
+.paper{
+  max-width:680px;
+  margin:20px auto;
+  padding:35px;
+  background:#f3ecd8;
+  border:5px double #74664d;
+  box-shadow:7px 8px 0 #9c9076;
+}
+
+h1{
+  text-align:center;
+  font-size:34px;
+  letter-spacing:4px;
+  margin:0;
+}
+
+.subtitle{
+  text-align:center;
+  font-size:12px;
+  letter-spacing:3px;
+}
+
+.stamp{
+  width:max-content;
+  margin:22px auto;
+  padding:8px 16px;
+  border:2px solid #873e2e;
+  color:#873e2e;
+  font-weight:bold;
+  letter-spacing:2px;
+  transform:rotate(-3deg);
+}
+
+hr{
+  border:0;
+  border-top:2px solid #82765d;
+  margin:22px 0;
+}
+
+p{line-height:1.7}
+
+label{
+  display:block;
+  font-weight:bold;
+  margin:20px 0 8px;
+}
+
+input[type=file],textarea{
+  width:100%;
+  padding:12px;
+  background:#fffaf0;
+  border:1px solid #8e8168;
+  font:15px Georgia,serif;
+}
+
+textarea{
+  min-height:110px;
+  resize:vertical;
+  overflow-wrap:anywhere;
+}
+
+button{
+  width:100%;
+  padding:14px;
+  margin-top:16px;
+  background:#344b3b;
+  color:#f5efd9;
+  border:3px double #d6c9a8;
+  font:16px Georgia,serif;
+  letter-spacing:1px;
+  cursor:pointer;
+}
+
+button:hover{background:#263b2e}
+
+button:disabled{
+  opacity:.55;
+  cursor:wait;
+}
+
+.result{
+  display:none;
+  margin-top:24px;
+  padding:18px;
+  border:2px dashed #82765d;
+  background:#eee5cf;
+}
+
+.download{
+  display:block;
+  margin-top:12px;
+  padding:12px;
+  text-align:center;
+  color:#263b2e;
+  font-weight:bold;
+  border:1px solid #344b3b;
+  text-decoration:underline;
+}
+
+.status{
+  margin-top:16px;
+  line-height:1.7;
+  overflow-wrap:anywhere;
+}
+
+.note{
+  font-size:13px;
+  line-height:1.8;
+  color:#625b4b;
+}
+
+.footer{
+  margin-top:30px;
+  text-align:center;
+  font-size:11px;
+  letter-spacing:2px;
+  color:#786d58;
+}
+</style>
+</head>
+
+<body>
+
+<div class="paper">
+
+  <h1>H.S.T.E.</h1>
+
+  <div class="subtitle">
+    HUOSHI TAOSTAR ENCRYPTION
+  </div>
+
+  <div class="stamp">
+    RESTRICTED ARCHIVE
+  </div>
+
+  <hr>
+
+  <p>
+    H.S.T.E. 专用文件解密系统。
+    上传加密档案并输入对应密钥，即可恢复原始文件。
+  </p>
+
+  <label for="file">
+    选择 H.S.T.E. 加密文件
+  </label>
+
+  <input
+    type="file"
+    id="file"
+    accept=".hste"
+  >
+
+  <label for="key">
+    输入纯密钥
+  </label>
+
+  <textarea
+    id="key"
+    placeholder="请输入密钥"
+    spellcheck="false"
+    autocomplete="off"
+  ></textarea>
+
+  <button id="decryptBtn">
+    开始解密 / DECRYPT FILE
+  </button>
+
+  <div class="status" id="status"></div>
+
+  <div class="result" id="result">
+
+    <strong>
+      解密成功 / DECRYPTION COMPLETE
+    </strong>
+
+    <p id="resultText"></p>
+
+    <div id="downloadArea"></div>
+
+  </div>
+
+  <hr>
+
+  <div class="note">
+    <strong>解密档案说明</strong><br>
+    1. 选择需要解密的 .hste 文件。<br>
+    2. 粘贴纯密钥，不需要任何前缀。<br>
+    3. 点击解密，成功后点击下载链接。<br>
+    4. 密钥错误或文件损坏时，验证将无法通过。<br>
+    5. 本工具不会主动上传你的文件或密钥。
+  </div>
+
+  <div class="footer">
+    HUOSHI TAOSTAR ENCRYPTION · H.S.T.E. · VERSION 1.0
+  </div>
+
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+function base64UrlToBytes(value){
+  let base64 = value
+    .replace(/-/g,"+")
+    .replace(/_/g,"/");
+
+  while(base64.length % 4){
+    base64 += "=";
+  }
+
+  const binary = atob(base64);
+
+  return Uint8Array.from(
+    binary,
+    c => c.charCodeAt(0)
+  );
+}
+
+async function derivePasswordKey(password,salt,iterations){
+  const encoder = new TextEncoder();
+
+  const material = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveKey"]
+  );
+
+  return crypto.subtle.deriveKey(
+    {
+      name:"PBKDF2",
+      salt:salt,
+      iterations:iterations,
+      hash:"SHA-256"
+    },
+    material,
+    {
+      name:"AES-GCM",
+      length:256
+    },
+    false,
+    ["decrypt"]
+  );
+}
+
+function downloadBlob(blob,filename){
+
+  const url = URL.createObjectURL(blob);
+
+  const area = $("downloadArea");
+
+  area.innerHTML = "";
+
+  const link = document.createElement("a");
+
+  link.href = url;
+  link.download = filename;
+  link.className = "download";
+
+  link.textContent =
+    "点击下载解密后的原始文件";
+
+  area.appendChild(link);
+
+  const note = document.createElement("p");
+
+  note.className = "note";
+
+  note.textContent =
+    "请点击上方链接保存恢复后的文件。";
+
+  area.appendChild(note);
+
+  setTimeout(()=>{
+    URL.revokeObjectURL(url);
+  },600000);
+}
+
+$("decryptBtn").addEventListener("click",async()=>{
+
+  const file = $("file").files[0];
+
+  // 纯密钥：不需要任何前缀
+  const keyText = $("key").value.trim();
+
+  const button = $("decryptBtn");
+
+  const status = $("status");
+
+  $("result").style.display = "none";
+
+  $("downloadArea").innerHTML = "";
+
+  status.textContent = "";
+
+  if(!file){
+    status.textContent =
+      "请先选择 .hste 加密文件。";
+    return;
+  }
+
+  if(!keyText){
+    status.textContent =
+      "请输入纯密钥或自定义密语。";
+    return;
+  }
+
+  if(!window.crypto || !crypto.subtle){
+    status.textContent =
+      "浏览器不支持 Web Crypto API。请使用 HTTPS 或 localhost 打开。";
+    return;
+  }
+
+  button.disabled = true;
+
+  try{
+
+    status.textContent =
+      "正在读取加密文件……";
+
+    const data = new Uint8Array(
+      await file.arrayBuffer()
+    );
+
+    // 检查最小文件长度
+    if(data.length < 8){
+      throw new Error(
+        "文件太小，不是有效的 HSTE 文件。"
+      );
+    }
+
+    // HSTE 文件标记
+    if(
+      data[0] !== 72 ||
+      data[1] !== 83 ||
+      data[2] !== 84 ||
+      data[3] !== 69
+    ){
+      throw new Error(
+        "文件格式错误：没有找到 HSTE 标记。"
+      );
+    }
+
+    // 读取文件头长度
+    const headerLength = new DataView(
+      data.buffer,
+      data.byteOffset,
+      data.byteLength
+    ).getUint32(4,false);
+
+    if(
+      headerLength <= 0 ||
+      headerLength > 1048576 ||
+      8 + headerLength >= data.length
+    ){
+      throw new Error(
+        "HSTE 文件头损坏或长度无效。"
+      );
+    }
+
+    // 读取 JSON 文件头
+    const headerBytes = data.slice(
+      8,
+      8 + headerLength
+    );
+
+    let header;
+
+    try{
+      header = JSON.parse(
+        new TextDecoder().decode(headerBytes)
+      );
+    }catch{
+      throw new Error(
+        "无法读取 HSTE 文件头。"
+      );
+    }
+
+    if(
+      header.version !== 1 ||
+      header.algorithm !== "AES-256-GCM"
+    ){
+      throw new Error(
+        "不支持此 HSTE 文件版本或算法。"
+      );
+    }
+
+    if(typeof header.iv !== "string"){
+      throw new Error(
+        "文件缺少有效的 IV 信息。"
+      );
+    }
+
+    const iv = base64UrlToBytes(header.iv);
+
+    if(iv.length !== 12){
+      throw new Error(
+        "IV 信息无效。"
+      );
+    }
+
+    // 读取密文
+    const encrypted = data.slice(
+      8 + headerLength
+    );
+
+    let cryptoKey;
+
+    // 自定义密语模式
+    if(header.keyMode === "password"){
+
+      if(
+        typeof header.salt !== "string" ||
+        !Number.isInteger(header.iterations) ||
+        header.iterations < 1 ||
+        header.iterations > 2000000
+      ){
+        throw new Error(
+          "密语派生参数无效。"
+        );
+      }
+
+      const salt = base64UrlToBytes(
+        header.salt
+      );
+
+      if(salt.length !== 16){
+        throw new Error(
+          "Salt 信息无效。"
+        );
+      }
+
+      status.textContent =
+        "正在生成解密密钥……";
+
+      cryptoKey = await derivePasswordKey(
+        keyText,
+        salt,
+        header.iterations
+      );
+
+    }else{
+
+      // 随机密钥模式：只接受纯密钥
+      const rawKey = base64UrlToBytes(
+        keyText
+      );
+
+      if(rawKey.length !== 32){
+        throw new Error(
+          "密钥无效：请输入完整的32字节随机密钥。"
+        );
+      }
+
+      cryptoKey = await crypto.subtle.importKey(
+        "raw",
+        rawKey,
+        {name:"AES-GCM"},
+        false,
+        ["decrypt"]
+      );
+    }
+
+    status.textContent =
+      "正在验证密钥并解密……";
+
+    // AES-256-GCM 解密及完整性验证
+    const decrypted = await crypto.subtle.decrypt(
+      {
+        name:"AES-GCM",
+        iv:iv
+      },
+      cryptoKey,
+      encrypted
+    );
+
+    // 恢复原文件名和类型
+    const filename =
+      typeof header.name === "string" &&
+      header.name.length > 0
+      ? header.name
+      : "HSTE_Decrypted_File";
+
+    const mimeType =
+      typeof header.type === "string"
+      ? header.type
+      : "application/octet-stream";
+
+    const blob = new Blob(
+      [decrypted],
+      {type:mimeType}
+    );
+
+    downloadBlob(blob,filename);
+
+    $("resultText").textContent =
+      "文件恢复成功。原始文件名称：" + filename;
+
+    $("result").style.display = "block";
+
+    status.textContent =
+      "解密完成。";
+
+  }catch(error){
+
+    console.error(error);
+
+    if(error.name === "OperationError"){
+      status.textContent =
+        "解密失败：密钥错误，或者文件已经损坏。";
+    }else{
+      status.textContent =
+        "解密失败：" + error.message;
+    }
+
+  }finally{
+
+    button.disabled = false;
+
+  }
+
+});
+</script>
+
+</body>
+</html>
