@@ -1,0 +1,355 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>H.S.T.E. - Encryption Archive</title>
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;padding:25px 14px;
+  background:#d8d0b9;color:#302b20;
+  font-family:Georgia,"Times New Roman",serif
+}
+.paper{
+  max-width:680px;margin:20px auto;padding:35px;
+  background:#f3ecd8;border:5px double #74664d;
+  box-shadow:7px 8px 0 #9c9076
+}
+h1{text-align:center;font-size:34px;letter-spacing:4px;margin:0}
+.subtitle{text-align:center;font-size:12px;letter-spacing:3px}
+.stamp{
+  width:max-content;margin:22px auto;padding:8px 16px;
+  border:2px solid #873e2e;color:#873e2e;
+  font-weight:bold;letter-spacing:2px;transform:rotate(-3deg)
+}
+hr{border:0;border-top:2px solid #82765d;margin:22px 0}
+p{line-height:1.7}
+label{display:block;font-weight:bold;margin:20px 0 8px}
+input[type=file],input[type=password],textarea{
+  width:100%;padding:12px;background:#fffaf0;
+  border:1px solid #8e8168;font:15px Georgia,serif
+}
+textarea{min-height:110px;resize:vertical;overflow-wrap:anywhere}
+.choice{font-weight:normal;margin:10px 0}
+.choice input{width:auto}
+button{
+  width:100%;padding:14px;margin-top:16px;
+  background:#344b3b;color:#f5efd9;
+  border:3px double #d6c9a8;
+  font:16px Georgia,serif;letter-spacing:1px;cursor:pointer
+}
+button:hover{background:#263b2e}
+button:disabled{opacity:.55;cursor:wait}
+.result{
+  display:none;margin-top:24px;padding:18px;
+  border:2px dashed #82765d;background:#eee5cf
+}
+.download{
+  display:block;margin-top:12px;padding:12px;
+  text-align:center;color:#263b2e;font-weight:bold;
+  border:1px solid #344b3b;text-decoration:underline
+}
+.status{margin-top:16px;line-height:1.7;overflow-wrap:anywhere}
+.note{font-size:13px;line-height:1.8;color:#625b4b}
+.footer{
+  margin-top:30px;text-align:center;
+  font-size:11px;letter-spacing:2px;color:#786d58
+}
+</style>
+</head>
+<body>
+<div class="paper">
+  <h1>H.S.T.E.</h1>
+  <div class="subtitle">HUOSHI TAOSTAR ENCRYPTION</div>
+  <div class="stamp">PRIVATE ARCHIVE</div>
+
+  <hr>
+
+  <p>
+    H.S.T.E. 文件加密档案系统。支持图片、视频、音频、
+    文档、压缩包及其他文件类型。
+  </p>
+
+  <label for="file">选择需要加密的文件</label>
+  <input type="file" id="file">
+
+  <label>密钥生成方式</label>
+
+  <label class="choice">
+    <input type="radio" name="mode" value="random" checked>
+    自动生成随机密钥
+  </label>
+
+  <label class="choice">
+    <input type="radio" name="mode" value="password">
+    使用自定义密语
+  </label>
+
+  <div id="passwordArea" style="display:none">
+    <label for="password">自定义密语</label>
+    <input type="password" id="password"
+      placeholder="请输入自定义密语">
+
+    <label for="passwordAgain">确认密语</label>
+    <input type="password" id="passwordAgain"
+      placeholder="再次输入密语">
+  </div>
+
+  <button id="encryptBtn">开始加密 / ENCRYPT FILE</button>
+
+  <div class="status" id="status"></div>
+
+  <div class="result" id="result">
+    <strong>加密成功 / ENCRYPTION COMPLETE</strong>
+    <p id="resultText"></p>
+    <div id="downloadArea"></div>
+
+    <div id="keyArea" style="display:none">
+      <hr>
+      <label for="generatedKey">本次生成的密钥</label>
+      <textarea id="generatedKey" readonly></textarea>
+      <button type="button" id="copyKeyBtn">复制密钥 / COPY KEY</button>
+      <p class="note">
+        请立即复制并妥善保存此密钥。密钥不会保存在 HSTE 文件中。
+        如果密钥丢失，将无法恢复文件。
+      </p>
+    </div>
+  </div>
+
+  <hr>
+
+  <div class="note">
+    <strong>安全档案说明</strong><br>
+    1. 加密文件统一使用 .hste 格式。<br>
+    2. 随机密钥只在本页面显示，不生成独立密钥文件。<br>
+    3. 请将密钥保存在安全位置，不要与加密文件一起公开。<br>
+    4. 自定义密语必须与解密时输入的内容完全一致。<br>
+    5. 文件在本地浏览器内处理，不会由本工具主动上传。
+  </div>
+
+  <div class="footer">
+    HUOSHI TAOSTAR ENCRYPTION · H.S.T.E. · VERSION 1.0
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const encoder = new TextEncoder();
+
+function bytesToBase64Url(bytes){
+  let binary = "";
+  for(const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g,"-")
+    .replace(/\//g,"_").replace(/=+$/g,"");
+}
+
+function concatBytes(...arrays){
+  const total = arrays.reduce((n,a)=>n+a.length,0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for(const a of arrays){
+    out.set(a,offset);
+    offset += a.length;
+  }
+  return out;
+}
+
+async function derivePasswordKey(password,salt,iterations){
+  const material = await crypto.subtle.importKey(
+    "raw",encoder.encode(password),"PBKDF2",false,["deriveKey"]
+  );
+  return crypto.subtle.deriveKey(
+    {name:"PBKDF2",salt,iterations,hash:"SHA-256"},
+    material,
+    {name:"AES-GCM",length:256},
+    false,
+    ["encrypt"]
+  );
+}
+
+function downloadBlob(blob,filename){
+  const url = URL.createObjectURL(blob);
+  const area = $("downloadArea");
+  area.innerHTML = "";
+
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.className = "download";
+  link.textContent = "点击下载加密文件：" + filename;
+  area.appendChild(link);
+
+  const note = document.createElement("p");
+  note.className = "note";
+  note.textContent = "请点击上方链接保存 .hste 文件。";
+  area.appendChild(note);
+
+  setTimeout(()=>URL.revokeObjectURL(url),600000);
+}
+
+document.querySelectorAll('input[name="mode"]').forEach(r=>{
+  r.addEventListener("change",()=>{
+    $("passwordArea").style.display =
+      document.querySelector('input[name="mode"]:checked').value
+      === "password" ? "block":"none";
+  });
+});
+
+$("copyKeyBtn").addEventListener("click",async()=>{
+  const area = $("generatedKey");
+  try{
+    await navigator.clipboard.writeText(area.value);
+    $("copyKeyBtn").textContent = "密钥已复制";
+  }catch(e){
+    area.focus();
+    area.select();
+    const copied = document.execCommand("copy");
+    $("copyKeyBtn").textContent =
+      copied ? "密钥已复制" : "请手动选择并复制密钥";
+  }
+});
+
+$("encryptBtn").addEventListener("click",async()=>{
+  const file = $("file").files[0];
+  const button = $("encryptBtn");
+  const status = $("status");
+
+  $("result").style.display = "none";
+  $("downloadArea").innerHTML = "";
+  $("generatedKey").value = "";
+  $("keyArea").style.display = "none";
+  status.textContent = "";
+
+  if(!file){
+    status.textContent = "请先选择需要加密的文件。";
+    return;
+  }
+
+  if(!crypto.subtle){
+    status.textContent = "浏览器不支持 Web Crypto API。请使用 HTTPS 或 localhost。";
+    return;
+  }
+
+  button.disabled = true;
+
+  try{
+    status.textContent = "正在读取文件……";
+
+    const fileData = new Uint8Array(await file.arrayBuffer());
+    const mode = document.querySelector(
+      'input[name="mode"]:checked'
+    ).value;
+
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    let cryptoKey;
+    let keyText = "";
+
+    const header = {
+      version:1,
+      algorithm:"AES-256-GCM",
+      iv:bytesToBase64Url(iv),
+      name:file.name,
+      type:file.type || "application/octet-stream",
+      size:file.size,
+      created:new Date().toISOString()
+    };
+
+    if(mode === "random"){
+      const rawKey = crypto.getRandomValues(new Uint8Array(32));
+
+      cryptoKey = await crypto.subtle.importKey(
+        "raw",rawKey,{name:"AES-GCM"},false,["encrypt"]
+      );
+
+      keyText = bytesToBase64Url(rawKey);
+    }else{
+      const password = $("password").value;
+      const passwordAgain = $("passwordAgain").value;
+
+      if(!password.trim()){
+        throw new Error("请输入自定义密语。");
+      }
+      if(password !== passwordAgain){
+        throw new Error("两次输入的密语不一致。");
+      }
+
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const iterations = 600000;
+
+      cryptoKey = await derivePasswordKey(
+        password,salt,iterations
+      );
+
+      header.keyMode = "password";
+      header.salt = bytesToBase64Url(salt);
+      header.iterations = iterations;
+    }
+
+    status.textContent = "正在进行 AES-256-GCM 加密……";
+
+    const encrypted = new Uint8Array(
+      await crypto.subtle.encrypt(
+        {name:"AES-GCM",iv},
+        cryptoKey,
+        fileData
+      )
+    );
+
+    const headerBytes = encoder.encode(JSON.stringify(header));
+
+    if(headerBytes.length > 1048576){
+      throw new Error("文件头信息过大。");
+    }
+
+    // HSTE v1:
+    // HSTE magic (4 bytes)
+    // Header length (4 bytes, big-endian)
+    // JSON header
+    // AES-GCM ciphertext and authentication tag
+
+    const magic = new Uint8Array([72,83,84,69]);
+    const length = new Uint8Array(4);
+
+    new DataView(length.buffer).setUint32(
+      0,headerBytes.length,false
+    );
+
+    const output = concatBytes(
+      magic,length,headerBytes,encrypted
+    );
+
+    const baseName = file.name.replace(/\.[^/.]+$/,"");
+    const outputName = (baseName || file.name) + ".hste";
+
+    const blob = new Blob(
+      [output],{type:"application/octet-stream"}
+    );
+
+    downloadBlob(blob,outputName);
+
+    if(mode === "random"){
+      $("generatedKey").value = keyText;
+      $("keyArea").style.display = "block";
+      $("resultText").textContent =
+        "文件已成功加密。请下载 .hste 文件，并复制下方显示的密钥。";
+    }else{
+      $("keyArea").style.display = "none";
+      $("resultText").textContent =
+        "文件已成功加密。解密时请输入加密时设置的自定义密语。";
+    }
+
+    $("result").style.display = "block";
+    status.textContent = "加密完成。";
+
+  }catch(error){
+    console.error(error);
+    status.textContent = "加密失败：" + error.message;
+  }finally{
+    button.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
